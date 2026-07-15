@@ -1,0 +1,90 @@
+﻿@using CleanArchitecture.Blazor.Application.Common.Security
+@using CleanArchitecture.Blazor.Application.Common.Interfaces.Identity
+@using CleanArchitecture.Blazor.Application.Features.Tenants.DTOs
+@using CleanArchitecture.Blazor.Application.Common.Interfaces
+@inject IStringLocalizer<TenantSelector> L
+@inject IUserProfileState UserProfileState
+@inject ITenantSwitchService TenantSwitchService
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@inject IPermissionService PermissionService
+@implements IDisposable
+
+
+<MudStack Class="flex-grow-1" Row="true" AlignItems="AlignItems.Center" Spacing="2" Justify="Justify.SpaceBetween">
+    @if (UserProfile is null || string.IsNullOrEmpty(UserProfile.UserId))
+    {
+        <MudProgressCircular Size="Size.Small" Color="Color.Default" Indeterminate="true" />
+        <MudStack Justify="Justify.Center" Spacing="0" Style="flex: 1;">
+            <MudSkeleton Width="100px" Height="16px" />
+            <MudSkeleton Width="120px" Height="14px" />
+        </MudStack>
+    }
+    else
+    {
+		<img src="logo_poliedro.png" alt="Logo" class="ml-4 mr-2" />
+    }
+
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="flex-grow-1" />
+</MudStack>
+
+
+@code
+{
+    private UserProfile UserProfile => UserProfileState.Value;
+	private List<TenantDto>? _availableTenants => UserProfile.AvailableTenants;
+    private bool _isSwitching;
+    private bool _hasSwitchPermission;
+
+    protected override async Task OnInitializedAsync()
+    {
+        UserProfileState.Changed += OnUserProfileChanged;
+        _hasSwitchPermission = await PermissionService.HasPermissionAsync(Permissions.Users.SwitchTenants);
+        
+    }
+
+    public void Dispose()
+    {
+        UserProfileState.Changed -= OnUserProfileChanged;
+    }
+
+    private void OnUserProfileChanged(object? sender, UserProfile userProfile)
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+     
+
+    private async Task SwitchToTenant(string tenantId)
+    {
+        if (_isSwitching || string.IsNullOrEmpty(UserProfile?.UserId)) return;
+
+        _isSwitching = true;
+        try
+        {
+            var result = await TenantSwitchService.SwitchToTenantAsync(UserProfile.UserId, tenantId);
+
+            if (result.Succeeded)
+            {
+                Snackbar.Add("Tenant switched successfully", Severity.Success);
+                if (result.Errors.Any())
+                {
+                    Snackbar.Add(result.Errors.First(), Severity.Warning);
+                }
+
+                // Refresh user state
+                await UserProfileState.RefreshAsync();
+                // Navigate to home page
+                Navigation.NavigateTo("/", true);
+            }
+            else
+            {
+                Snackbar.Add(result.Errors.FirstOrDefault() ?? "Failed to switch tenant", Severity.Error);
+            }
+        }
+        finally
+        {
+            _isSwitching = false;
+        }
+    }
+}
